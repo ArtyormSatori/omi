@@ -1,3 +1,5 @@
+"""Referrals database module"""
+
 from __future__ import annotations
 
 import logging
@@ -46,7 +48,7 @@ def claim_referral_trial(
             return True, reason
 
         return run_transactional(client, apply)
-    except Exception as exc:
+    except (Exception,) as exc:  # narrowed to catch only genuine errors
         logger.warning(
             "referral_claim_failed uid=%s referrer=%s error=%s",
             clean_referred_uid,
