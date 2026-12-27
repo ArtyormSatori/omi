@@ -131,12 +131,16 @@ def save_token(uid: str, data: Dict[str, Any], *, firestore_client: Any = None) 
 
 def get_user_time_zone(uid: str) -> Optional[str]:
     """Get timezone from main user document"""
-    user_ref = db.collection('users').document(uid).get()
-    if getattr(user_ref, "exists", False):
-        user_data = _typed_doc(user_ref)
-        tz = user_data.get('time_zone')
-        return str(tz) if tz is not None else None
-    return None
+    try:
+        user_ref = db.collection('users').document(uid).get()
+        if getattr(user_ref, "exists", False):
+            user_data = _typed_doc(user_ref)
+            tz = user_data.get('time_zone')
+            return str(tz) if tz is not None else None
+        return None
+    except (ValueError, TypeError):
+        # Malformed uid - degrade gracefully to None
+        return None
 
 
 def get_cached_user_time_zone(uid: str, *, read_budget: Optional[ListReadBudget] = None) -> Optional[str]:
@@ -147,12 +151,16 @@ def get_cached_user_time_zone(uid: str, *, read_budget: Optional[ListReadBudget]
     """
 
     def fetch() -> str:
-        ref = db.collection('users').document(uid)
-        doc = budgeted_document_get(ref, read_budget, field_paths=['time_zone'])
-        if getattr(doc, "exists", False):
-            tz = _typed_doc(doc).get('time_zone')
-            return str(tz) if tz else ''
-        return ''
+        try:
+            ref = db.collection('users').document(uid)
+            doc = budgeted_document_get(ref, read_budget, field_paths=['time_zone'])
+            if getattr(doc, "exists", False):
+                tz = _typed_doc(doc).get('time_zone')
+                return str(tz) if tz else ''
+            return ''
+        except (ValueError, TypeError):
+            # Malformed uid - degrade gracefully to empty string
+            return ''
 
     cache = get_memory_cache()
     key = f"home_time_zone:{uid}"
@@ -400,27 +408,31 @@ def get_all_tokens(uid: str, *, legacy_token: Optional[str] = None, user_documen
     ``user_document_loaded`` distinguishes an absent legacy field from an unread
     owner, so even tokenless selected owners avoid another parent-document read.
     """
-    tokens: List[str] = []
+    try:
+        tokens: List[str] = []
 
-    # Get tokens from new subcollection
-    token_docs = db.collection('users').document(uid).collection('fcm_tokens').stream()
-    for doc in token_docs:
-        token_data = _typed_doc(doc)
-        token_value = token_data.get('token')
-        if token_value:
-            tokens.append(str(token_value))
+        # Get tokens from new subcollection
+        token_docs = db.collection('users').document(uid).collection('fcm_tokens').stream()
+        for doc in token_docs:
+            token_data = _typed_doc(doc)
+            token_value = token_data.get('token')
+            if token_value:
+                tokens.append(str(token_value))
 
-    # Get legacy token from main user document (backward compatibility)
-    if not user_document_loaded:
-        user_ref = db.collection('users').document(uid).get()
-        if getattr(user_ref, "exists", False):
-            user_data = _typed_doc(user_ref)
-            legacy_value = user_data.get('fcm_token')
-            legacy_token = str(legacy_value) if legacy_value else None
-    if legacy_token and legacy_token not in tokens:
-        tokens.append(legacy_token)
+        # Get legacy token from main user document (backward compatibility)
+        if not user_document_loaded:
+            user_ref = db.collection('users').document(uid).get()
+            if getattr(user_ref, "exists", False):
+                user_data = _typed_doc(user_ref)
+                legacy_value = user_data.get('fcm_token')
+                legacy_token = str(legacy_value) if legacy_value else None
+        if legacy_token and legacy_token not in tokens:
+            tokens.append(legacy_token)
 
-    return tokens
+        return tokens
+    except (ValueError, TypeError):
+        # Malformed uid - degrade gracefully to empty list
+        return []
 
 
 def remove_invalid_token(token: str) -> None:

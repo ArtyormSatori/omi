@@ -213,14 +213,15 @@ def _zone(provider: Optional[Callable[[], Optional[str]]]) -> Optional[str]:
 
 def user_zone_provider(uid: str, *, read_budget: Optional[ListReadBudget] = None) -> Callable[[], Optional[str]]:
     """Lazy, process-cached lookup of the user's stored zone for neutral titles."""
-
     def provider() -> Optional[str]:
         from database.notifications import get_cached_user_time_zone
-
-        if read_budget is None:
-            return get_cached_user_time_zone(uid)
-        return get_cached_user_time_zone(uid, read_budget=read_budget)
-
+        try:
+            if read_budget is None:
+                return get_cached_user_time_zone(uid)
+            return get_cached_user_time_zone(uid, read_budget=read_budget)
+        except (ValueError, TypeError):
+            # Malformed uid - degrade gracefully to None
+            return None
     return provider
 
 
